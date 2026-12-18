@@ -1,0 +1,29 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tra cứu hồ sơ | FHIR 874</title>
+<style>body{background:#f3f6fa;color:#15334a;font:16px/1.55 system-ui;margin:6vh auto;padding:0 5%;max-width:920px}small{color:#09665e;font-weight:600}h1{font-size:30px;margin:6px 0 24px}section{padding:22px;background:white;border:1px solid #dae2ea;border-radius:12px;margin:16px 0}input,button{font:inherit;padding:10px 14px;border:1px solid #bacbd8;border-radius:7px}input{width:55%}button{background:#07675f;color:white;cursor:pointer}.row{display:block;text-align:left;width:100%;background:white;color:#123349;border:0;border-radius:0;border-top:1px solid #dae2ea}.row:hover,.row:focus{background:#e7f6f2}p{overflow-wrap:anywhere}h2{font-size:19px;margin-top:0}</style>
+<small>ĐỀ TÀI 874　 /　 MODE　 /　 Dữ liệu giả lập Synthea</small>
+<h1>Tra cứu hồ sơ bệnh nhân</h1>
+<form><input aria-label="Tên bệnh nhân" placeholder="Nhập tên, ví dụ Xenia" maxlength="80"> <button>Tìm kiếm</button></form>
+<section id="people" aria-live="polite"></section><section id="visits" aria-live="polite">Chọn một bệnh nhân để xem các lần khám.</section>
+<script>
+const $=s=>document.querySelector(s),people=$('#people'),visits=$('#visits')
+function add(box,tag,text){let x=document.createElement(tag);x.textContent=text;box.append(x);return x}
+let version=0
+async function read(path,box,render){
+ let n=++version;box.textContent='Đang tải…'
+ try{let r=await fetch('/fhir/'+path);if(!r.ok)throw Error()
+ let data=await r.json();if(n!==version)return
+ box.replaceChildren();let rows=(data.entry||[]).map(e=>e.resource)
+ if(rows.length)render(rows);else box.textContent='Không tìm thấy kết quả.'
+ }catch{if(n===version)box.textContent='Chưa kết nối được máy chủ. Vui lòng thử lại.'}}
+function find(){
+ visits.textContent='Chọn một bệnh nhân để xem các lần khám.'
+ read('Patient?name='+encodeURIComponent($('input').value.trim()),people,rows=>{
+ add(people,'h2','Bệnh nhân ('+rows.length+')')
+ for(let p of rows){let a=p.name[0],name=[...a.given,a.family].join(' ')
+ add(people,'button',name+'　·　'+p.birthDate+'　·　'+({male:'Nam',female:'Nữ'}[p.gender]||p.gender)).className='row'
+ people.lastChild.onclick=()=>read('Encounter?patient=Patient/'+p.id,visits,list=>{
+ add(visits,'h2',name+' · '+list.length+' lần khám');add(visits,'small','Patient/'+p.id)
+ for(let v of list.sort((a,b)=>b.period.start.localeCompare(a.period.start)))add(visits,'p',v.period.start.slice(0,10)+'　'+v.type[0].text+' · '+v.class.code+' · '+(v.status==='finished'?'Đã kết thúc':v.status))
+ })}})}
+$('form').onsubmit=e=>{e.preventDefault();find()};find()
+</script></html>
