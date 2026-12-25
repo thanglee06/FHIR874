@@ -1,0 +1,873 @@
+{
+  "Parameters": {
+    "Client": {
+      "Type": "String",
+      "AllowedPattern": "[0-9.]+/32"
+    },
+    "CertificateArn": {
+      "Type": "String",
+      "Description": "ACM certificate for ALB DNS; imported in stage 2"
+    }
+  },
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.87.0.0/16",
+        "EnableDnsHostnames": true,
+        "EnableDnsSupport": true
+      }
+    },
+    "Gateway": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {}
+    },
+    "Attach": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "InternetGatewayId": {
+          "Ref": "Gateway"
+        }
+      }
+    },
+    "Routes": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        }
+      }
+    },
+    "Internet": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "Routes"
+        },
+        "GatewayId": {
+          "Ref": "Gateway"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0"
+      },
+      "DependsOn": "Attach"
+    },
+    "Net0": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.87.0.0/24",
+        "AvailabilityZone": {
+          "Fn::Select": [
+            0,
+            {
+              "Fn::GetAZs": ""
+            }
+          ]
+        }
+      }
+    },
+    "Link0": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "Routes"
+        },
+        "SubnetId": {
+          "Ref": "Net0"
+        }
+      }
+    },
+    "Net1": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.87.1.0/24",
+        "AvailabilityZone": {
+          "Fn::Select": [
+            1,
+            {
+              "Fn::GetAZs": ""
+            }
+          ]
+        }
+      }
+    },
+    "Link1": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "Routes"
+        },
+        "SubnetId": {
+          "Ref": "Net1"
+        }
+      }
+    },
+    "Net2": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.87.2.0/24",
+        "AvailabilityZone": {
+          "Fn::Select": [
+            0,
+            {
+              "Fn::GetAZs": ""
+            }
+          ]
+        }
+      }
+    },
+    "Net3": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.87.3.0/24",
+        "AvailabilityZone": {
+          "Fn::Select": [
+            1,
+            {
+              "Fn::GetAZs": ""
+            }
+          ]
+        }
+      }
+    },
+    "Front": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "GroupDescription": "Front",
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 80,
+            "ToPort": 80,
+            "CidrIp": {
+              "Ref": "Client"
+            }
+          },
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": {
+              "Ref": "Client"
+            }
+          }
+        ]
+      }
+    },
+    "App": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "GroupDescription": "App",
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 8000,
+            "ToPort": 8000,
+            "SourceSecurityGroupId": {
+              "Ref": "Front"
+            }
+          }
+        ]
+      }
+    },
+    "Database": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "GroupDescription": "Database",
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 5432,
+            "ToPort": 5432,
+            "SourceSecurityGroupId": {
+              "Ref": "App"
+            }
+          }
+        ]
+      }
+    },
+    "Archive": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "DbGroup": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "Private only",
+        "SubnetIds": [
+          {
+            "Ref": "Net2"
+          },
+          {
+            "Ref": "Net3"
+          }
+        ]
+      }
+    },
+    "Password": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "GenerateSecretString": {
+          "PasswordLength": 28,
+          "ExcludePunctuation": true
+        }
+      }
+    },
+    "Db": {
+      "Type": "AWS::RDS::DBInstance",
+      "Properties": {
+        "DBInstanceClass": "db.t3.micro",
+        "Engine": "postgres",
+        "DBName": "ehr",
+        "MasterUsername": "ehradmin",
+        "MasterUserPassword": {
+          "Fn::Sub": "{{resolve:secretsmanager:${Password}:SecretString}}"
+        },
+        "StorageEncrypted": true,
+        "StorageType": "gp2",
+        "AllocatedStorage": "20",
+        "PubliclyAccessible": false,
+        "MultiAZ": false,
+        "DBSubnetGroupName": {
+          "Ref": "DbGroup"
+        },
+        "VPCSecurityGroups": [
+          {
+            "Ref": "Database"
+          }
+        ],
+        "BackupRetentionPeriod": 0,
+        "MonitoringInterval": 0,
+        "EngineVersion": "18.3"
+      },
+      "DeletionPolicy": "Delete",
+      "UpdateReplacePolicy": "Delete"
+    },
+    "Cluster": {
+      "Type": "AWS::ECS::Cluster",
+      "Properties": {}
+    },
+    "Balancer": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Subnets": [
+          {
+            "Ref": "Net0"
+          },
+          {
+            "Ref": "Net1"
+          }
+        ],
+        "SecurityGroups": [
+          {
+            "Ref": "Front"
+          }
+        ],
+        "Scheme": "internet-facing",
+        "Type": "application"
+      },
+      "DependsOn": "Attach"
+    },
+    "Target": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "TargetType": "ip",
+        "Port": 8000,
+        "Protocol": "HTTP",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "HealthCheckPath": "/health",
+        "HealthCheckIntervalSeconds": 15,
+        "HealthyThresholdCount": 2,
+        "TargetGroupAttributes": [
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "10"
+          }
+        ]
+      }
+    },
+    "Http": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "Balancer"
+        },
+        "Port": 80,
+        "Protocol": "HTTP",
+        "DefaultActions": [
+          {
+            "Type": "redirect",
+            "RedirectConfig": {
+              "Protocol": "HTTPS",
+              "Port": "443",
+              "StatusCode": "HTTP_301"
+            }
+          }
+        ]
+      },
+      "DependsOn": "Https"
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "RetentionInDays": 1
+      }
+    },
+    "AuditBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "Archive"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AWSCloudTrailAclCheck",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudtrail.amazonaws.com"
+              },
+              "Action": "s3:GetBucketAcl",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "Archive",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:aws:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/ehr874-week3"
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "AWSCloudTrailWrite",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudtrail.amazonaws.com"
+              },
+              "Action": "s3:PutObject",
+              "Resource": {
+                "Fn::Sub": "${Archive.Arn}/AWSLogs/${AWS::AccountId}/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "s3:x-amz-acl": "bucket-owner-full-control",
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:aws:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/ehr874-week3"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Trail": {
+      "Type": "AWS::CloudTrail::Trail",
+      "Properties": {
+        "TrailName": "ehr874-week3",
+        "S3BucketName": {
+          "Ref": "Archive"
+        },
+        "IsLogging": true,
+        "IsMultiRegionTrail": false,
+        "EnableLogFileValidation": true,
+        "IncludeGlobalServiceEvents": false,
+        "EventSelectors": [
+          {
+            "ReadWriteType": "All",
+            "IncludeManagementEvents": true
+          }
+        ]
+      },
+      "DependsOn": "AuditBucketPolicy"
+    },
+    "ViewerPassword": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "GenerateSecretString": {
+          "PasswordLength": 32,
+          "ExcludePunctuation": true
+        }
+      }
+    },
+    "Task": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "Cpu": "1024",
+        "Memory": "4096",
+        "NetworkMode": "awsvpc",
+        "ExecutionRoleArn": {
+          "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/LabRole"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "hapi",
+            "Image": "hapiproject/hapi@sha256:08afec00897a5813b165ff2e8b03ca075986493518bd7a279b9f7c0b89de152f",
+            "Essential": true,
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-group": {
+                  "Ref": "Logs"
+                },
+                "awslogs-stream-prefix": "server"
+              }
+            },
+            "Environment": [
+              {
+                "Name": "SPRING_DATASOURCE_URL",
+                "Value": {
+                  "Fn::Sub": "jdbc:postgresql://${Db.Endpoint.Address}:5432/ehr?sslmode=require"
+                }
+              },
+              {
+                "Name": "SPRING_DATASOURCE_USERNAME",
+                "Value": "ehradmin"
+              },
+              {
+                "Name": "SPRING_DATASOURCE_DRIVER_CLASS_NAME",
+                "Value": "org.postgresql.Driver"
+              },
+              {
+                "Name": "HIBERNATE_DIALECT",
+                "Value": "ca.uhn.fhir.jpa.model.dialect.HapiFhirPostgresDialect"
+              },
+              {
+                "Name": "SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT",
+                "Value": "ca.uhn.fhir.jpa.model.dialect.HapiFhirPostgresDialect"
+              },
+              {
+                "Name": "JAVA_TOOL_OPTIONS",
+                "Value": "-Xms512m -Xmx2600m"
+              },
+              {
+                "Name": "HAPI_FHIR_FHIR_VERSION",
+                "Value": "R4"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "SPRING_DATASOURCE_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "Password"
+                }
+              }
+            ]
+          },
+          {
+            "Name": "web",
+            "Image": "public.ecr.aws/docker/library/python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+            "Essential": true,
+            "WorkingDirectory": "/tmp",
+            "EntryPoint": [
+              "python",
+              "-c"
+            ],
+            "Command": [
+              "import gzip,base64,json,pathlib,runpy;d=json.loads(gzip.decompress(base64.b64decode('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')));[pathlib.Path(k).write_text(v,encoding='utf8') for k,v in d.items()];runpy.run_path('viewer.py',run_name='__main__')"
+            ],
+            "PortMappings": [
+              {
+                "ContainerPort": 8000
+              }
+            ],
+            "Environment": [
+              {
+                "Name": "FHIR_URL",
+                "Value": "http://127.0.0.1:8080/fhir"
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-group": {
+                  "Ref": "Logs"
+                },
+                "awslogs-stream-prefix": "viewer"
+              }
+            },
+            "Secrets": [
+              {
+                "Name": "VIEWER_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "ViewerPassword"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Service": {
+      "Type": "AWS::ECS::Service",
+      "Properties": {
+        "Cluster": {
+          "Ref": "Cluster"
+        },
+        "DesiredCount": 1,
+        "LaunchType": "FARGATE",
+        "TaskDefinition": {
+          "Ref": "Task"
+        },
+        "HealthCheckGracePeriodSeconds": 900,
+        "DeploymentConfiguration": {
+          "DeploymentCircuitBreaker": {
+            "Enable": true,
+            "Rollback": true
+          }
+        },
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "ENABLED",
+            "SecurityGroups": [
+              {
+                "Ref": "App"
+              }
+            ],
+            "Subnets": [
+              {
+                "Ref": "Net0"
+              },
+              {
+                "Ref": "Net1"
+              }
+            ]
+          }
+        },
+        "LoadBalancers": [
+          {
+            "ContainerName": "web",
+            "ContainerPort": 8000,
+            "TargetGroupArn": {
+              "Ref": "Target"
+            }
+          }
+        ],
+        "PropagateTags": "SERVICE"
+      },
+      "DependsOn": [
+        "Https",
+        "Internet"
+      ]
+    },
+    "Https": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "Balancer"
+        },
+        "Port": 443,
+        "Protocol": "HTTPS",
+        "Certificates": [
+          {
+            "CertificateArn": {
+              "Ref": "CertificateArn"
+            }
+          }
+        ],
+        "SslPolicy": "ELBSecurityPolicy-TLS13-1-2-2021-06",
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "Target"
+            }
+          }
+        ]
+      }
+    },
+    "EcsCpu": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-EcsCpu"
+        },
+        "Namespace": "AWS/ECS",
+        "MetricName": "CPUUtilization",
+        "Dimensions": [
+          {
+            "Name": "ClusterName",
+            "Value": {
+              "Ref": "Cluster"
+            }
+          },
+          {
+            "Name": "ServiceName",
+            "Value": {
+              "Fn::GetAtt": [
+                "Service",
+                "Name"
+              ]
+            }
+          }
+        ],
+        "Threshold": 80,
+        "Statistic": "Average",
+        "Period": 60,
+        "EvaluationPeriods": 2,
+        "DatapointsToAlarm": 2,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "ActionsEnabled": false
+      }
+    },
+    "DbCpu": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-DbCpu"
+        },
+        "Namespace": "AWS/RDS",
+        "MetricName": "CPUUtilization",
+        "Dimensions": [
+          {
+            "Name": "DBInstanceIdentifier",
+            "Value": {
+              "Ref": "Db"
+            }
+          }
+        ],
+        "Threshold": 80,
+        "Statistic": "Average",
+        "Period": 60,
+        "EvaluationPeriods": 2,
+        "DatapointsToAlarm": 2,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "ActionsEnabled": false
+      }
+    },
+    "Alb5xx": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-Alb5xx"
+        },
+        "Namespace": "AWS/ApplicationELB",
+        "MetricName": "HTTPCode_Target_5XX_Count",
+        "Dimensions": [
+          {
+            "Name": "LoadBalancer",
+            "Value": {
+              "Fn::GetAtt": [
+                "Balancer",
+                "LoadBalancerFullName"
+              ]
+            }
+          }
+        ],
+        "Threshold": 1,
+        "Statistic": "Sum",
+        "Period": 60,
+        "EvaluationPeriods": 2,
+        "DatapointsToAlarm": 2,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "ActionsEnabled": false
+      }
+    },
+    "Unhealthy": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-Unhealthy"
+        },
+        "Namespace": "AWS/ApplicationELB",
+        "MetricName": "UnHealthyHostCount",
+        "Dimensions": [
+          {
+            "Name": "LoadBalancer",
+            "Value": {
+              "Fn::GetAtt": [
+                "Balancer",
+                "LoadBalancerFullName"
+              ]
+            }
+          },
+          {
+            "Name": "TargetGroup",
+            "Value": {
+              "Fn::GetAtt": [
+                "Target",
+                "TargetGroupFullName"
+              ]
+            }
+          }
+        ],
+        "Threshold": 1,
+        "Statistic": "Maximum",
+        "Period": 60,
+        "EvaluationPeriods": 2,
+        "DatapointsToAlarm": 2,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "ActionsEnabled": false
+      }
+    },
+    "DeniedFilter": {
+      "Type": "AWS::Logs::MetricFilter",
+      "Properties": {
+        "LogGroupName": {
+          "Ref": "Logs"
+        },
+        "FilterPattern": "{ $.type = \"audit\" && $.status = 401 }",
+        "MetricTransformations": [
+          {
+            "MetricNamespace": "FHIR874",
+            "MetricName": "DeniedRequests",
+            "MetricValue": "1",
+            "DefaultValue": 0
+          }
+        ]
+      }
+    },
+    "Denied": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-Denied"
+        },
+        "Namespace": "FHIR874",
+        "MetricName": "DeniedRequests",
+        "Dimensions": [],
+        "Threshold": 3,
+        "Statistic": "Sum",
+        "Period": 60,
+        "EvaluationPeriods": 2,
+        "DatapointsToAlarm": 2,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "ActionsEnabled": false
+      }
+    },
+    "Dashboard": {
+      "Type": "AWS::CloudWatch::Dashboard",
+      "Properties": {
+        "DashboardName": {
+          "Fn::Sub": "${AWS::StackName}-monitoring"
+        },
+        "DashboardBody": {
+          "Fn::Sub": "{\"widgets\": [{\"type\": \"metric\", \"x\": 0, \"y\": 0, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"ECS CPU\", \"metrics\": [[\"AWS/ECS\", \"CPUUtilization\", \"ClusterName\", \"${Cluster}\", \"ServiceName\", \"${Service.Name}\"]], \"region\": \"${AWS::Region}\", \"stat\": \"Average\", \"period\": 60, \"view\": \"timeSeries\"}}, {\"type\": \"metric\", \"x\": 12, \"y\": 0, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"ECS Memory\", \"metrics\": [[\"AWS/ECS\", \"MemoryUtilization\", \"ClusterName\", \"${Cluster}\", \"ServiceName\", \"${Service.Name}\"]], \"region\": \"${AWS::Region}\", \"stat\": \"Average\", \"period\": 60, \"view\": \"timeSeries\"}}, {\"type\": \"metric\", \"x\": 0, \"y\": 6, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"RDS CPU\", \"metrics\": [[\"AWS/RDS\", \"CPUUtilization\", \"DBInstanceIdentifier\", \"${Db}\"]], \"region\": \"${AWS::Region}\", \"stat\": \"Average\", \"period\": 60, \"view\": \"timeSeries\"}}, {\"type\": \"metric\", \"x\": 12, \"y\": 6, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"RDS Connections\", \"metrics\": [[\"AWS/RDS\", \"DatabaseConnections\", \"DBInstanceIdentifier\", \"${Db}\"]], \"region\": \"${AWS::Region}\", \"stat\": \"Average\", \"period\": 60, \"view\": \"timeSeries\"}}, {\"type\": \"metric\", \"x\": 0, \"y\": 12, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"ALB errors 5xx\", \"metrics\": [[\"AWS/ApplicationELB\", \"HTTPCode_Target_5XX_Count\", \"LoadBalancer\", \"${Balancer.LoadBalancerFullName}\"]], \"region\": \"${AWS::Region}\", \"stat\": \"Sum\", \"period\": 60, \"view\": \"timeSeries\"}}, {\"type\": \"metric\", \"x\": 12, \"y\": 12, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"Denied requests\", \"metrics\": [[\"FHIR874\", \"DeniedRequests\"]], \"region\": \"${AWS::Region}\", \"stat\": \"Sum\", \"period\": 60, \"view\": \"timeSeries\"}}]}"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "Bucket": {
+      "Value": {
+        "Ref": "Archive"
+      }
+    },
+    "Host": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Balancer",
+          "DNSName"
+        ]
+      }
+    },
+    "DB": {
+      "Value": {
+        "Ref": "Db"
+      }
+    },
+    "Cluster": {
+      "Value": {
+        "Ref": "Cluster"
+      }
+    },
+    "Log": {
+      "Value": {
+        "Ref": "Logs"
+      }
+    },
+    "Target": {
+      "Value": {
+        "Ref": "Target"
+      }
+    },
+    "Vpc": {
+      "Value": {
+        "Ref": "Vpc"
+      }
+    },
+    "ViewerSecret": {
+      "Value": {
+        "Ref": "ViewerPassword"
+      }
+    },
+    "Dashboard": {
+      "Value": {
+        "Ref": "Dashboard"
+      }
+    },
+    "Trail": {
+      "Value": {
+        "Ref": "Trail"
+      }
+    },
+    "Service": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Service",
+          "Name"
+        ]
+      }
+    }
+  }
+}

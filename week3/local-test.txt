@@ -1,0 +1,16 @@
+2026-12-25T06:32:33.003208+00:00 http://127.0.0.1:8000
+PASS unauthenticated health local
+PASS 6 unauthorized requests HTTP 401
+PASS authenticated web
+PASS Patient 7
+PASS Benito209 3 linked encounters
+PASS Devin82 3 linked encounters
+PASS Fred155 3 linked encounters
+PASS Marquita692 3 linked encounters
+PASS Natosha194 3 linked encounters
+PASS Wendi133 3 linked encounters
+PASS Xenia801 3 linked encounters
+PASS empty Patient and Encounter
+PASS 400 /fhir/Encounter
+PASS 400 /fhir/Encounter?patient=bad
+PASS 400 /fhir/Patient?_include=all
