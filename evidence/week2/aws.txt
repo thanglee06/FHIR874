@@ -1,0 +1,12 @@
+2026-12-17T09:09:35.587201+00:00 http://ehr874-Balan-dhrJKYIGntAI-1999780534.us-east-1.elb.amazonaws.com
+PASS health HAPI
+PASS FHIR 4.0.1 {'name': 'HAPI FHIR Server', 'version': '9.0.0'}
+PASS web HTML
+PASS Patient 3
+PASS Marquita692 Patient/b2eaf515-251d-12ea-7ee3-f16fc5735f68 3 matched Encounters
+PASS Natosha194 Patient/cdcc04b2-a426-9f39-0047-f46319b77798 3 matched Encounters
+PASS Xenia801 Patient/effb6e6b-65f0-c8b1-3347-b3ac1282a07a 3 matched Encounters
+PASS empty Patient and Encounter results
+PASS 400 /fhir/Encounter
+PASS 400 /fhir/Encounter?patient=bad
+PASS 400 /fhir/Patient?_include=all
